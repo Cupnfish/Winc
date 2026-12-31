@@ -96,3 +96,53 @@ fn call_sites_stay_in_the_callers_document() {
         assert_eq!(targets[0].selection.start.line, 8);
     }
 }
+
+/// 可运行项保留 cargo 参数、工作目录和环境变量；没有位置的项与未知类别略过。
+#[test]
+fn runnables_keep_cargo_args_and_skip_items_without_location() {
+    let value = Value::parse(
+        r#"[
+            {"label":"run bin demo","kind":"cargo","location":{"targetUri":"file:///tmp/demo/src/main.rs","targetRange":{"start":{"line":0,"character":0},"end":{"line":2,"character":1}},"targetSelectionRange":{"start":{"line":0,"character":3},"end":{"line":0,"character":7}}},"args":{"cargoArgs":["run","--package","demo","--bin","demo"],"executableArgs":[],"cwd":"/tmp/demo","workspaceRoot":"/tmp/demo","environment":{"B":"2","A":"1"}}},
+            {"label":"cargo test -p demo","kind":"cargo","args":{"cargoArgs":["test","--package","demo"],"executableArgs":[],"cwd":"/tmp/demo"}},
+            {"label":"run shell","kind":"shell","location":{"targetUri":"file:///tmp/demo/src/main.rs","targetSelectionRange":{"start":{"line":5,"character":0},"end":{"line":5,"character":2}}},"args":{"program":"sh","args":["-c","echo hi"],"cwd":"/tmp/demo","environment":{}}},
+            {"label":"unknown","kind":"other","location":{"targetUri":"file:///tmp/demo/src/main.rs","targetRange":{"start":{"line":1,"character":0},"end":{"line":1,"character":1}}},"args":{}}
+        ]"#,
+    )
+    .unwrap();
+    let items = runnables(value).unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0].label, "run bin demo");
+    assert_eq!(items[0].uri, "file:///tmp/demo/src/main.rs");
+    assert_eq!(items[0].line, 0);
+    assert_eq!(
+        items[0].args,
+        RunnableArgs::Cargo {
+            cargo_args: vec![
+                "run".into(),
+                "--package".into(),
+                "demo".into(),
+                "--bin".into(),
+                "demo".into(),
+            ],
+            executable_args: Vec::new(),
+            cwd: Some("/tmp/demo".into()),
+            override_cargo: None,
+            environment: vec![("A".into(), "1".into()), ("B".into(), "2".into())],
+        }
+    );
+    assert_eq!(items[1].line, 5);
+    assert!(
+        matches!(&items[1].args, RunnableArgs::Shell { program, args, .. } if program == "sh" && args == &["-c", "echo hi"])
+    );
+}
+
+/// 服务器的 `experimental.runnables` 声明打开可运行项请求。
+#[test]
+fn experimental_runnables_capability_is_recognized() {
+    let caps = Value::parse(r#"{"experimental":{"runnables":{"kinds":["cargo"]}}}"#).unwrap();
+    assert!(options(caps, |_| false).runnables);
+    let empty = Value::parse(r#"{"experimental":{}}"#).unwrap();
+    assert!(!options(empty, |_| false).runnables);
+    let none = Value::parse(r#"{}"#).unwrap();
+    assert!(!options(none, |_| false).runnables);
+}

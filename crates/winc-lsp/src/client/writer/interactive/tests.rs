@@ -112,3 +112,24 @@ fn code_action_capability_distinguishes_default_and_configured_kinds() {
     assert!(explicit.offers_action("source.organizeImports"));
     assert!(!explicit.offers_configured_action("source.fixAll"));
 }
+
+/// 可运行项走 `experimental/runnables`，参数里带文档 URI。
+#[test]
+fn runnables_request_uses_experimental_method() {
+    let mut out = String::new();
+    encode(&mut out, 9, "file:///a.rs", &InteractiveRequest::Runnables);
+    let value = Value::parse(&out).unwrap();
+    assert_eq!(
+        value.field("method").and_then(Value::text).unwrap(),
+        "experimental/runnables"
+    );
+    assert_eq!(
+        value
+            .field("params")
+            .and_then(|params| params.field("textDocument"))
+            .and_then(|document| document.field("uri"))
+            .and_then(Value::text)
+            .unwrap(),
+        "file:///a.rs"
+    );
+}

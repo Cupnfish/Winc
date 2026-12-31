@@ -68,6 +68,8 @@ pub(super) enum Lane {
     ResolveSnippet,
     /// 可见范围的内联提示。
     InlayHints,
+    /// 文档中的可运行项。
+    Runnables,
     /// 鼠标所停的内联提示的详情。
     ResolveInlay,
     /// 不与其他请求互相替换的单个请求，以请求编号区分。
@@ -151,6 +153,8 @@ pub(super) enum Feature {
     SemanticRange(std::ops::Range<usize>),
     /// 放入指定行范围（从 0 起，末端不含）内的内联提示。
     InlayHints(std::ops::Range<usize>),
+    /// 当前文档的可运行项。
+    Runnables,
     /// 补充一条内联提示的说明和位置。
     ResolveInlay(crate::app::hits::InlaySpot),
     /// 以服务器拉取的诊断替换它在文档中的诊断。各服务器、各文档的请求互不替换。
@@ -216,6 +220,7 @@ impl Feature {
             Self::Folding => Lane::Folding,
             Self::SemanticRange(_) => Lane::SemanticRange,
             Self::InlayHints(_) => Lane::InlayHints,
+            Self::Runnables => Lane::Runnables,
             Self::ResolveInlay(_) => Lane::ResolveInlay,
         };
         Some(lane)
@@ -434,6 +439,7 @@ impl App {
     pub(super) fn forget_lsp_features(&mut self, id: DocumentId) {
         self.forget_semantic(id);
         self.forget_lsp_inlays(id);
+        self.forget_lsp_runnables(id);
         self.forget_lsp_pulls(id);
         self.forget_symbols(id);
         if self.lsp.active == Some(id)
@@ -477,9 +483,11 @@ impl App {
         let (mut hover, mut signature, mut completion) = (false, false, false);
         let (mut actions, mut symbols) = (false, false);
         let (mut inlays, mut linked, mut folding, mut highlights) = (false, false, false, false);
+        let mut runnables = false;
         self.lsp_find(|_, caps| {
             folding |= caps.interactive.folding;
             inlays |= caps.interactive.inlay_hints.is_some();
+            runnables |= caps.interactive.runnables;
             hover |= caps.hover;
             signature |= caps.interactive.signature.is_some();
             completion |= caps.completion.is_some();
@@ -528,6 +536,7 @@ impl App {
         let h = (inlays && self.lsp_inlays_enabled())
             .then(|| self.lsp_inlay_tick(now))
             .flatten();
+        let q = runnables.then(|| self.lsp_runnable_tick(now)).flatten();
         let i = self.lsp_pull_tick(now);
         let k = folding.then(|| self.lsp_folding_tick(now)).flatten();
         let m = self.lsp_expand_tick(now);
@@ -544,6 +553,7 @@ impl App {
             .chain(g)
             .chain(j)
             .chain(h)
+            .chain(q)
             .chain(i)
             .chain(k)
             .chain(l)
@@ -958,6 +968,10 @@ impl App {
             self.lsp_inlays_result(&pending, vec![part]);
             return;
         }
+        if let Feature::Runnables = pending.feature {
+            self.lsp_runnables_result(&pending, part);
+            return;
+        }
         let Part {
             key,
             wake,
@@ -1144,6 +1158,7 @@ impl App {
             | Feature::CompletionDoc { .. }
             | Feature::Highlights { .. }
             | Feature::InlayHints(_)
+            | Feature::Runnables
             | Feature::ResolveInlay(_)
             | Feature::PullDiagnostics
             | Feature::Plugin { .. }

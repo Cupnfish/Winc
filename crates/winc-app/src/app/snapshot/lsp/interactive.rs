@@ -24,6 +24,46 @@ pub(super) fn count(trace: &Path, method: &str) -> usize {
     methods(trace).iter().filter(|m| *m == method).count()
 }
 
+/// 服务器声明 `experimental.runnables` 时，编辑停稳后请求可运行项，并在其所在行的行号栏
+/// 绘制运行按钮；服务器索引期间拒绝的请求会重试；点击后在终端中按服务器给出的参数运行。
+#[test]
+fn lsp_runnables_request_show_a_gutter_run_button_and_run() {
+    use winc_pty::protocol::ToHelper;
+
+    let (mut app, dir, trace) = ready("lsp-runnables");
+    app.lsp_feature_tick(Instant::now());
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        app.poll_lsp(None);
+        app.lsp_feature_tick(Instant::now());
+        let id = app.editor.active().unwrap().id;
+        if app.runnable_for_line(id, 0).is_some() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "可运行项没有到达");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(count(&trace, "experimental/runnables") >= 2);
+    // 光标移开第 0 行，避免该行可能的快速修复灯泡抢占行号栏的运行按钮。
+    app.jump_to(2, 0, 0);
+    paint(&mut app);
+    assert!(app.hits.runnables.iter().any(|(_, line)| *line == 0));
+
+    app.config.terminal_enabled = Some(true);
+    let log = app.attach_recording_helper(&dir);
+    assert!(app.run_runnable(0));
+    paint(&mut app);
+    let sent = app.sent_to_helper(&log);
+    let Some(ToHelper::Spawn { args, cwd, .. }) =
+        sent.iter().find(|m| matches!(m, ToHelper::Spawn { .. }))
+    else {
+        panic!("应该发了 Spawn：{sent:?}");
+    };
+    assert_eq!(args.last().unwrap(), b"cargo run --package demo --bin demo");
+    assert_eq!(std::str::from_utf8(cwd).unwrap(), "/tmp");
+    finish_server_fixture(app, dir);
+}
+
 /// 差异视图右侧显示与已打开文档版本一致的工作区文件时，激活差异期间应排定语义标记并在
 /// 右侧叠加语义颜色；只读快照（左侧、暂存/提交视图）及版本不匹配的右侧不套用工作区语义标记。
 #[test]

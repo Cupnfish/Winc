@@ -49,6 +49,8 @@ pub struct InteractiveOptions {
     pub call_hierarchy: bool,
     /// 是否支持联动编辑范围（`linkedEditingRangeProvider`）。
     pub linked_editing: bool,
+    /// 是否支持实验性的 `experimental/runnables` 请求（服务器声明 `experimental.runnables`）。
+    pub runnables: bool,
     /// 是否支持工作区符号（`workspaceSymbolProvider`）。
     pub workspace_symbols: bool,
     /// 是否可以延迟获取工作区符号的位置范围（`workspaceSymbol/resolve`）。
@@ -206,6 +208,48 @@ impl InlayHint {
     pub fn resolvable(&self) -> bool {
         self.original.is_some()
     }
+}
+
+/// 服务器给出的可运行项（`experimental/runnables` 请求的结果）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Runnable {
+    /// 显示的名称，例如 `run bin demo` 或 `test t`。
+    pub label: String,
+    /// 所在文档的 URI。
+    pub uri: String,
+    /// 所在文档中的行（从 0 起）。
+    pub line: usize,
+    /// 启动方式和参数。
+    pub args: RunnableArgs,
+}
+
+/// 可运行项的启动方式和参数。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RunnableArgs {
+    /// 由 `cargo` 运行。
+    Cargo {
+        /// `cargo` 的参数，例如 `run --package demo --bin demo`。
+        cargo_args: Vec<String>,
+        /// 位于 `--` 之后、传给程序的参数。
+        executable_args: Vec<String>,
+        /// 工作目录。
+        cwd: Option<String>,
+        /// 代替 `cargo` 的程序。
+        override_cargo: Option<String>,
+        /// 环境变量，按键排序。
+        environment: Vec<(String, String)>,
+    },
+    /// 直接运行一个程序。
+    Shell {
+        /// 程序名。
+        program: String,
+        /// 程序的参数。
+        args: Vec<String>,
+        /// 工作目录。
+        cwd: Option<String>,
+        /// 环境变量，按键排序。
+        environment: Vec<(String, String)>,
+    },
 }
 
 /// 签名帮助使用的触发字符。
@@ -492,6 +536,10 @@ pub(super) fn options(caps: Value<'_>, provider: impl Fn(&str) -> bool) -> Inter
         type_hierarchy: provider("typeHierarchyProvider"),
         call_hierarchy: provider("callHierarchyProvider"),
         linked_editing: provider("linkedEditingRangeProvider"),
+        runnables: caps
+            .field("experimental")
+            .and_then(|v| v.field("runnables"))
+            .is_some_and(|v| v.0.starts_with('{')),
         workspace_symbols: provider("workspaceSymbolProvider"),
         resolve_workspace_symbol: caps
             .field("workspaceSymbolProvider")
@@ -920,6 +968,8 @@ pub enum InteractiveRequest {
     InlayHints(Range),
     /// 获取内联提示的说明和位置。
     ResolveInlay(Box<InlayHint>),
+    /// 读取文档中的可运行项（`experimental/runnables`）。
+    Runnables,
     /// 拉取文档的诊断。
     Diagnostics(DiagnosticQuery),
     /// 准备该位置的类型层次结构项（`textDocument/prepareTypeHierarchy`）。
@@ -1030,6 +1080,8 @@ pub enum InteractiveResponse {
     InlayHints(Vec<InlayHint>),
     /// 补全了详情的内联提示。
     ResolvedInlay(Box<InlayHint>),
+    /// 文档中的可运行项，无法显示位置的项略过。
+    Runnables(Vec<Runnable>),
     /// 文档的诊断结果。
     Diagnostics(DiagnosticReport),
     /// 准备得到的类型层次结构项，供后续 `supertypes` 请求回传。
@@ -1087,6 +1139,8 @@ pub(crate) enum InteractiveKind {
     InlayHints,
     /// 内联提示详情。
     ResolvedInlay,
+    /// 可运行项列表。
+    Runnables,
     /// 文档诊断。
     Diagnostics,
     /// 准备类型层次结构。
@@ -1127,6 +1181,7 @@ impl InteractiveRequest {
             Self::Tsserver(_) => K::Tsserver,
             Self::InlayHints(_) => K::InlayHints,
             Self::ResolveInlay(_) => K::ResolvedInlay,
+            Self::Runnables => K::Runnables,
             Self::Diagnostics(_) => K::Diagnostics,
             Self::PrepareTypeHierarchy(_) => K::PrepareTypeHierarchy,
             Self::PrepareCallHierarchy(_) => K::PrepareCallHierarchy,
@@ -1165,6 +1220,7 @@ impl InteractiveRequest {
             Self::Tsserver(_) => caps.execute_command,
             Self::InlayHints(_) => caps.inlay_hints.is_some(),
             Self::ResolveInlay(hint) => caps.inlay_hints == Some(true) && hint.resolvable(),
+            Self::Runnables => caps.runnables,
             Self::Diagnostics(_) => caps.diagnostic.is_some(),
             Self::PrepareTypeHierarchy(_) | Self::TypeHierarchySupertypes(_) => caps.type_hierarchy,
             Self::PrepareCallHierarchy(_) | Self::Calls { .. } => caps.call_hierarchy,
@@ -1206,6 +1262,8 @@ pub(crate) fn interactive_response(
         K::InlayHints if value.is_null() => R::InlayHints(Vec::new()),
         K::InlayHints => R::InlayHints(value.array()?.filter_map(inlay_hint).collect()),
         K::ResolvedInlay => R::ResolvedInlay(Box::new(inlay_hint(value)?)),
+        K::Runnables if value.is_null() => R::Runnables(Vec::new()),
+        K::Runnables => R::Runnables(runnables(value)?),
         K::Diagnostics => R::Diagnostics(report(value)?),
         K::PrepareTypeHierarchy => R::TypeHierarchyItems(type_hierarchy_items(value)?),
         K::PrepareCallHierarchy => R::Calls(call_items(value, None)?),
@@ -1311,6 +1369,85 @@ fn call_items(value: Value<'_>, incoming: Option<bool>) -> Option<Vec<CallItem>>
         })
     };
     Some(value.array()?.filter_map(decode).collect())
+}
+
+/// 解码 `experimental/runnables` 的结果，只保留有位置且能运行的项。
+fn runnables(value: Value<'_>) -> Option<Vec<Runnable>> {
+    if value.is_null() {
+        return Some(Vec::new());
+    }
+    Some(value.array()?.filter_map(runnable).collect())
+}
+
+/// 解码一个可运行项；没有位置、类别不支持或参数不完整时返回 `None`。
+fn runnable(value: Value<'_>) -> Option<Runnable> {
+    let label = value.field("label")?.text()?;
+    let location = value
+        .field("location")
+        .filter(|location| !location.is_null())?;
+    let uri = location
+        .field("targetUri")
+        .or_else(|| location.field("uri"))?
+        .text()?;
+    let line = location
+        .field("targetSelectionRange")
+        .and_then(range)
+        .or_else(|| location.field("targetRange").and_then(range))
+        .or_else(|| location.field("range").and_then(range))?
+        .start
+        .line;
+    let args = value.field("args")?;
+    let args = match value.field("kind")?.text()?.as_str() {
+        "cargo" => RunnableArgs::Cargo {
+            cargo_args: list(args.field("cargoArgs")?, Value::text)?,
+            executable_args: args
+                .field("executableArgs")
+                .and_then(|value| list(value, Value::text))
+                .unwrap_or_default(),
+            cwd: args
+                .field("cwd")
+                .and_then(Value::text)
+                .filter(|cwd| !cwd.is_empty()),
+            override_cargo: args
+                .field("overrideCargo")
+                .and_then(Value::text)
+                .filter(|cargo| !cargo.is_empty()),
+            environment: runnable_environment(args),
+        },
+        "shell" => RunnableArgs::Shell {
+            program: args.field("program")?.text()?,
+            args: args
+                .field("args")
+                .and_then(|value| list(value, Value::text))
+                .unwrap_or_default(),
+            cwd: args
+                .field("cwd")
+                .and_then(Value::text)
+                .filter(|cwd| !cwd.is_empty()),
+            environment: runnable_environment(args),
+        },
+        _ => return None,
+    };
+    Some(Runnable {
+        label,
+        uri,
+        line,
+        args,
+    })
+}
+
+/// 解码可运行项的环境变量，按键排序。
+fn runnable_environment(args: Value<'_>) -> Vec<(String, String)> {
+    let mut items = Vec::new();
+    if let Some(object) = args.field("environment").and_then(Value::object) {
+        for (key, value) in object {
+            if let (Some(key), Some(value)) = (key.text(), value.text()) {
+                items.push((key, value));
+            }
+        }
+    }
+    items.sort_by(|a, b| a.0.cmp(&b.0));
+    items
 }
 
 /// 解码文档诊断结果。`relatedDocuments` 不解码：客户端没有声明支持。

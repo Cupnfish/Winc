@@ -407,6 +407,7 @@ pub(super) fn draw_text_area(app: &mut App, frame: &mut Frame<'_>, index: usize)
         app.hits.long_lines = scratch.long_hits;
         app.hits.inline_blame = scratch.inline_blame_hit;
         app.hits.http_runs = scratch.http_hits;
+        app.hits.runnables = scratch.runnable_hits;
         for (rect, _) in &mut scratch.note_hits {
             *rect = rect.intersect(layout.editor);
         }
@@ -569,6 +570,8 @@ struct Scratch {
     inline_blame_hit: Option<(Rect, usize)>,
     /// `.http` 文件行号栏中发送请求的按钮及其所在的请求行。
     http_hits: LineHits,
+    /// 可运行项行号栏中的运行按钮及其所在的行。
+    runnable_hits: LineHits,
     /// 有提示或可以点击的插件标注。
     note_hits: NoteHits,
     /// 这一帧所绘制的诊断及其提示。
@@ -617,6 +620,7 @@ impl Scratch {
             long_hits: Vec::new(),
             inline_blame_hit: None,
             http_hits: Vec::new(),
+            runnable_hits: Vec::new(),
             note_hits: Vec::new(),
             lsp_hits: Vec::new(),
             inlay_hits: Vec::new(),

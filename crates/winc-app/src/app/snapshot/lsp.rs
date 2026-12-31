@@ -75,13 +75,19 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
             inlays=''
             [ "$fail" = inlay ] && inlays=',"inlayHintProvider":{"resolveProvider":true}'
             [ "$fail" = pull ] && inlays=',"diagnosticProvider":{"identifier":"fake","interFileDependencies":false,"workspaceDiagnostics":false}'
+            case "$uri" in
+                *lsp-runnables*) inlays="$inlays,\"experimental\":{\"runnables\":{\"kinds\":[\"cargo\"]}}" ;;
+            esac
             send "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"capabilities\":{$common,$sync,$edits,$fix,$cards,$symbols$inlays}}}"
             ;;
         *'"method":"textDocument/didOpen"'*)
             opened=${body#*'"uri":"'}
             opened=${opened%%'"'*}
             case "$body" in
-                *"$uri"*) [ "$fail" = pull ] || [ "$fail" = nosync ] || diagnose "$uri" ;;
+                *"$uri"*) case "$uri" in
+                    *lsp-runnables*) ;;
+                    *) [ "$fail" = pull ] || [ "$fail" = nosync ] || diagnose "$uri" ;;
+                esac ;;
                 *) if [ "$fail" = every ]; then diagnose "$opened"; fi ;;
             esac
             send '{"jsonrpc":"2.0","method":"$/progress","params":{"token":"index","value":{"kind":"begin","title":"Indexing","percentage":45}}}'
@@ -234,6 +240,16 @@ while IFS=' ' read -r header length && IFS= read -r blank; do
         *'"method":"textDocument/inlayHint"'*)
             at='{"line":0,"character":9}'
             reply "[{\"position\":$at,\"label\":\" -> ()\",\"kind\":1,\"textEdits\":[{\"range\":{\"start\":$at,\"end\":$at},\"newText\":\" -> ()\"}],\"data\":1}]"
+            ;;
+        *'"method":"experimental/runnables"'*)
+            if [ -z "$runnables_seen" ]; then
+                runnables_seen=1
+                id=${body#*'"id":'}
+                id=${id%%,*}
+                send "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32801,\"message\":\"the document analysis route is still being resolved\"}}"
+                continue
+            fi
+            reply "[{\"label\":\"run bin demo\",\"kind\":\"cargo\",\"location\":{\"targetUri\":\"$uri\",\"targetRange\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":0,\"character\":7}},\"targetSelectionRange\":{\"start\":{\"line\":0,\"character\":3},\"end\":{\"line\":0,\"character\":7}}},\"args\":{\"cargoArgs\":[\"run\",\"--package\",\"demo\",\"--bin\",\"demo\"],\"executableArgs\":[],\"cwd\":\"/tmp\",\"workspaceRoot\":\"/tmp\",\"environment\":{}}}]"
             ;;
         *'"method":"inlayHint/resolve"'*)
             at='{"line":0,"character":9}'

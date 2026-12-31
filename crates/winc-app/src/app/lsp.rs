@@ -34,6 +34,7 @@ mod prompt;
 mod pull;
 mod receive;
 mod rename;
+mod runnables;
 mod semantic;
 mod settings;
 mod show;
@@ -321,6 +322,8 @@ pub(crate) struct Manager {
     semantic: semantic::Semantic,
     /// 内联提示的请求状态。
     inlays: inlays::InlayState,
+    /// 可运行项的请求状态。
+    runnables: runnables::RunnableState,
     /// 拉取诊断的请求状态和各文档的结果标识。
     pull: pull::PullState,
     /// 供符号列表、大纲与粘滞滚动共用的缓存。

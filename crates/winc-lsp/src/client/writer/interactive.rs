@@ -23,6 +23,7 @@ pub(super) fn encode(out: &mut String, id: RequestId, uri: &str, request: &Inter
         Q::SemanticFull(None) => "textDocument/semanticTokens/full",
         Q::SemanticRange(_) => "textDocument/semanticTokens/range",
         Q::InlayHints(_) => "textDocument/inlayHint",
+        Q::Runnables => "experimental/runnables",
         Q::Diagnostics(_) => "textDocument/diagnostic",
         Q::PrepareTypeHierarchy(_) => "textDocument/prepareTypeHierarchy",
         Q::PrepareCallHierarchy(_) => "textDocument/prepareCallHierarchy",

@@ -863,6 +863,7 @@ impl Hub {
                 | InteractiveRequest::Diagnostics(_)
                 | InteractiveRequest::PrepareCallHierarchy(_)
                 | InteractiveRequest::Calls { .. }
+                | InteractiveRequest::Runnables
                 | InteractiveRequest::WorkspaceSymbols(_),
             ) => super::features::WORKSPACE_REQUEST_TIMEOUT,
             _ => super::features::REQUEST_TIMEOUT,

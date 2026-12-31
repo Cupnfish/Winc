@@ -110,6 +110,7 @@ impl Screen<'_> {
             long_hits,
             inline_blame_hit,
             http_hits,
+            runnable_hits,
             note_hits,
             lsp_hits,
             inlay_hits,
@@ -324,7 +325,12 @@ impl Screen<'_> {
             && row.gaps.is_empty()
             && !content.is_ascii()
             && self.prepare_bidi(frame, &row);
-        self.draw_gutter(frame, &row, number, (lsp_actions, http_hits, note_hits));
+        self.draw_gutter(
+            frame,
+            &row,
+            number,
+            (lsp_actions, http_hits, runnable_hits, note_hits),
+        );
         self.draw_guides(
             frame,
             &row,
@@ -390,13 +396,18 @@ impl Screen<'_> {
     }
 
     /// 在行号栏中绘制行 `row` 的行号、改动标记、作者、书签或快速修复灯泡或插件图标、HTTP 请求
-    /// 按钮和折叠箭头，`number` 是复用的行号文字缓冲。
+    /// 按钮、可运行项的运行按钮和折叠箭头，`number` 是复用的行号文字缓冲。
     fn draw_gutter(
         &self,
         frame: &mut Frame<'_>,
         row: &Row<'_>,
         number: &mut String,
-        (lsp_actions, http_hits, note_hits): (&mut Option<Rect>, &mut LineHits, &mut NoteHits),
+        (lsp_actions, http_hits, runnable_hits, note_hits): (
+            &mut Option<Rect>,
+            &mut LineHits,
+            &mut LineHits,
+            &mut NoteHits,
+        ),
     ) {
         let line_numbers = self.app.line_numbers_shown();
         if line_numbers {
@@ -412,6 +423,10 @@ impl Screen<'_> {
                 *lsp_actions = Some(self.draw_quick_fix(frame, row));
             } else if let Some(note) = self.note_icon(row) {
                 self.draw_note_icon(frame, row, note, note_hits);
+            } else if self.app.runnable_for_line(self.doc.id, row.line).is_some()
+                && !self.marked(row.line)
+            {
+                self.draw_runnable(frame, row, runnable_hits);
             } else {
                 self.draw_bookmark(frame, row);
             }

@@ -78,6 +78,7 @@ impl App {
                 | Target::Placeholder(_)
                 | Target::Start(_)
                 | Target::HttpRun(_)
+                | Target::Runnable(_)
                 | Target::Status(_)
         ) {
             None
@@ -1018,6 +1019,9 @@ impl App {
             Target::Folded(line) => self.click_folded(line),
             Target::HttpRun(line) => {
                 self.send_http_request(Some(line));
+            }
+            Target::Runnable(line) => {
+                self.run_runnable(line);
             }
             Target::PluginNote(key) => {
                 if self.plugin_note_clicked(key) {

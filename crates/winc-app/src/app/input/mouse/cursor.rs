@@ -355,6 +355,7 @@ impl App {
                     .is_some_and(|c| c.link_at(x, y).is_some())
             || matches!(target, Target::LogText) && self.log_link_at(x, y).is_some()
             || matches!(target, Target::InlineBlame(_)) && self.command_held()
+            || matches!(target, Target::Runnable(_))
             || matches!(target, Target::PluginNote(key) if self.plugin_note_clickable(key))
             || self.terminal.link.is_some()
             || self.pointer.link.is_some()

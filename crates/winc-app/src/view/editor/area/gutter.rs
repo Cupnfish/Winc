@@ -257,6 +257,23 @@ impl Screen<'_> {
         hits.push((button.intersect(gutter), row.line));
     }
 
+    /// 可运行项行号栏中的运行按钮，位于书签的位置（该行有书签或断点时不画），位置记入 `hits`。
+    pub(super) fn draw_runnable(&self, frame: &mut Frame<'_>, row: &Row<'_>, hits: &mut LineHits) {
+        let (app, p, gutter) = (self.app, &*self.app.palette, self.gutter);
+        let button = Rect::new(
+            gutter.x + self.blame_w,
+            row.gutter_y,
+            GUTTER_PADDING,
+            self.lh,
+        );
+        if app.pointer.hover == Hover::Runnable(row.line) {
+            frame.rect_clipped(button.inset(1.0, 1.0), RADIUS_ROW, p.hover, gutter);
+        }
+        let center = (button.x + button.w / 2.0, button.y + button.h / 2.0);
+        icons::play_solid(frame, center, p.git_added, gutter);
+        hits.push((button.intersect(gutter), row.line));
+    }
+
     /// 折叠箭头：已折叠的行、鼠标在行号栏上时可折叠的行，以及动画中转动的那一个。
     pub(super) fn draw_fold_arrow(&self, frame: &mut Frame<'_>, row: &Row<'_>) {
         let line = row.line;

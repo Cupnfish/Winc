@@ -144,6 +144,8 @@ pub enum Hover {
     Folded(usize),
     /// `.http` 文件行号栏中发送请求的按钮，参数是请求行的行号（从 0 起）。
     HttpRun(usize),
+    /// 可运行项行号栏中的运行按钮，参数是所在行的行号（从 0 起）。
+    Runnable(usize),
     /// 插件在行尾或行号栏显示的标注。
     PluginNote(plugins::code::NoteKey),
     /// 超长行截断说明中的「显示整行」，参数是行号（从 0 起）。
@@ -318,6 +320,7 @@ impl Hover {
                 )
                 | Hover::Blame(_)
                 | Hover::InlineBlame(_)
+                | Hover::Runnable(_)
                 | Hover::PluginNote(_)
                 | Hover::PickerPart(
                     PickerPart::Pull

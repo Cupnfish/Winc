@@ -288,6 +288,10 @@ fn button_tip(app: &App) -> Option<(Rect, String)> {
             ),
             None => return None,
         },
+        Hover::Runnable(line) => match app.hits.runnables.iter().find(|(_, l)| *l == line) {
+            Some(&(button, _)) => (button, app.runnable_label(line)?),
+            None => return None,
+        },
         Hover::Preview(mode) => {
             use winc_editor::PreviewMode::*;
             let [source, split, preview] = winc_layout::preview_segments(app.layout.preview);
